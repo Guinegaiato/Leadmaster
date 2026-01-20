@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>InstaTrack AI - Dashboard Profissional</title>
+    <title>InstaTrack AI - Gestão de Leads e Expansão</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,6 +37,11 @@
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
         }
+        .state-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.5rem;
+        }
     </style>
 </head>
 <body>
@@ -53,7 +58,8 @@
 
         // --- Configurações ---
         const DAILY_GOAL = 60;
-        const STORAGE_KEY = 'instatrack_pro_v5';
+        const STORAGE_KEY = 'instatrack_pro_v6';
+        const CITY_STORAGE_KEY = 'instatrack_cities_v1';
 
         const LeadStatus = {
             PENDING: 'PENDING',
@@ -62,20 +68,46 @@
             NO_RESPONSE: 'NO_RESPONSE'
         };
 
+        const CityStatus = {
+            COMPLETED: 'COMPLETED',
+            PENDING: 'PENDING',
+            SOON: 'SOON'
+        };
+
+        const STATES = [
+            { uf: 'AC', name: 'Acre' }, { uf: 'AL', name: 'Alagoas' }, { uf: 'AP', name: 'Amapá' },
+            { uf: 'AM', name: 'Amazonas' }, { uf: 'BA', name: 'Bahia' }, { uf: 'CE', name: 'Ceará' },
+            { uf: 'DF', name: 'Distrito Federal' }, { uf: 'ES', name: 'Espírito Santo' }, { uf: 'GO', name: 'Goiás' },
+            { uf: 'MA', name: 'Maranhão' }, { uf: 'MT', name: 'Mato Grosso' }, { uf: 'MS', name: 'Mato Grosso do Sul' },
+            { uf: 'MG', name: 'Minas Gerais' }, { uf: 'PA', name: 'Pará' }, { uf: 'PB', name: 'Paraíba' },
+            { uf: 'PR', name: 'Paraná' }, { uf: 'PE', name: 'Pernambuco' }, { uf: 'PI', name: 'Piauí' },
+            { uf: 'RJ', name: 'Rio de Janeiro' }, { uf: 'RN', name: 'Rio Grande do Norte' }, { uf: 'RS', name: 'Rio Grande do Sul' },
+            { uf: 'RO', name: 'Rondônia' }, { uf: 'RR', name: 'Roraima' }, { uf: 'SC', name: 'Santa Catarina' },
+            { uf: 'SP', name: 'São Paulo' }, { uf: 'SE', name: 'Sergipe' }, { uf: 'TO', name: 'Tocantins' }
+        ];
+
         const App = () => {
             const [leads, setLeads] = useState(() => {
                 const saved = localStorage.getItem(STORAGE_KEY);
                 return saved ? JSON.parse(saved) : [];
             });
+
+            const [citiesData, setCitiesData] = useState(() => {
+                const saved = localStorage.getItem(CITY_STORAGE_KEY);
+                return saved ? JSON.parse(saved) : {};
+            });
             
-            const [view, setView] = useState('day'); // day, week, month, history
+            const [view, setView] = useState('day'); // day, week, month, history, cities
             const [search, setSearch] = useState('');
             const [newHandle, setNewHandle] = useState('');
 
-            // Salvar no LocalStorage sempre que os leads mudarem
             useEffect(() => {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(leads));
             }, [leads]);
+
+            useEffect(() => {
+                localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(citiesData));
+            }, [citiesData]);
 
             const addLead = (e) => {
                 e.preventDefault();
@@ -98,9 +130,36 @@
             };
 
             const deleteLead = (id) => {
-                if (window.confirm('Tem certeza que deseja excluir permanentemente este @ da sua lista?')) {
+                if (window.confirm('Excluir permanentemente este @ da sua lista?')) {
                     setLeads(prev => prev.filter(l => l.id !== id));
                 }
+            };
+
+            const addCity = (uf, name, status) => {
+                const currentCities = citiesData[uf] || [];
+                if (currentCities.length >= 35) {
+                    alert('Limite de 35 cidades por estado atingido.');
+                    return;
+                }
+                const newCity = { id: Date.now(), name, status };
+                setCitiesData(prev => ({
+                    ...prev,
+                    [uf]: [...currentCities, newCity]
+                }));
+            };
+
+            const removeCity = (uf, cityId) => {
+                setCitiesData(prev => ({
+                    ...prev,
+                    [uf]: prev[uf].filter(c => c.id !== cityId)
+                }));
+            };
+
+            const updateCityStatus = (uf, cityId, newStatus) => {
+                setCitiesData(prev => ({
+                    ...prev,
+                    [uf]: prev[uf].map(c => c.id === cityId ? { ...c, status: newStatus } : c)
+                }));
             };
 
             const filteredLeads = useMemo(() => {
@@ -123,237 +182,253 @@
             const stats = useMemo(() => {
                 const activeLeads = filteredLeads;
                 const closed = activeLeads.filter(l => l.status === LeadStatus.CLOSED);
-                const refused = activeLeads.filter(l => l.status === LeadStatus.REFUSED);
                 
                 let target = DAILY_GOAL;
                 if (view === 'week') target *= 7;
                 if (view === 'month') target *= 30;
-                if (view === 'history') target = leads.length; // No history, goal is basically just total
 
                 return {
                     total: activeLeads.length,
                     closed: closed.length,
-                    refused: refused.length,
                     revenue: closed.reduce((acc, curr) => acc + (curr.value || 0), 0),
                     progress: Math.min((activeLeads.length / target) * 100, 100)
                 };
-            }, [filteredLeads, view, leads.length]);
+            }, [filteredLeads, view]);
 
             return html`
-                <div className="max-w-6xl mx-auto px-4 py-8 md:py-16">
-                    <!-- Header Section -->
-                    <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8 mb-12 animate-fade-in">
+                <div className="max-w-7xl mx-auto px-4 py-8 md:py-12">
+                    <!-- Header -->
+                    <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12 animate-fade-in">
                         <div>
-                            <h1 className="text-5xl font-black tracking-tighter bg-gradient-to-r from-blue-400 via-indigo-500 to-emerald-400 bg-clip-text text-transparent">
+                            <h1 className="text-4xl font-black tracking-tighter bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
                                 InstaTrack AI
                             </h1>
-                            <p className="text-slate-500 text-sm font-bold uppercase tracking-[0.3em] mt-2">Vendas Profissionais</p>
+                            <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.4em] mt-1">Expansion Master</p>
                         </div>
 
-                        <div className="flex bg-slate-900/80 p-1.5 rounded-2xl border border-white/5 shadow-2xl">
-                            ${['day', 'week', 'month', 'history'].map(v => html`
+                        <div className="flex bg-slate-900/90 p-1.5 rounded-2xl border border-white/5 shadow-2xl flex-wrap">
+                            ${['day', 'week', 'month', 'history', 'cities'].map(v => html`
                                 <button
                                     key=${v}
                                     onClick=${() => setView(v)}
-                                    className=${`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
-                                        view === v ? 'bg-indigo-600 text-white shadow-xl scale-105' : 'text-slate-500 hover:text-white hover:bg-white/5'
+                                    className=${`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                        view === v ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'
                                     }`}
                                 >
-                                    ${v === 'day' ? 'Hoje' : v === 'week' ? 'Semana' : v === 'month' ? 'Mês' : 'Histórico'}
+                                    ${v === 'day' ? 'Hoje' : v === 'week' ? 'Semana' : v === 'month' ? 'Mês' : v === 'history' ? 'Histórico' : 'Cidades'}
                                 </button>
                             `)}
                         </div>
                     </header>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-                        <!-- Sidebar: Adicionar e Estatísticas -->
-                        <aside className="lg:col-span-4 space-y-8 animate-fade-in" style=${{ animationDelay: '0.1s' }}>
-                            <!-- Formulario -->
-                            <form onSubmit=${addLead} className="glass rounded-3xl p-8 shadow-2xl relative overflow-hidden group">
-                                <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                                    <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><path d="M12 5v14M5 12h14"/></svg>
+                    ${view === 'cities' ? html`
+                        <div className="animate-fade-in space-y-8">
+                            <div className="glass rounded-3xl p-8 mb-8 flex flex-col md:flex-row justify-between items-center gap-6">
+                                <div>
+                                    <h2 className="text-2xl font-black text-white">Mapa de Expansão Nacional</h2>
+                                    <p className="text-slate-400 text-sm">Gerencie sua prospecção por estados e cidades (Máx 35/estado)</p>
                                 </div>
-                                <h3 className="text-white font-black text-xl mb-6">Novo Registro</h3>
+                                <div className="flex gap-4">
+                                    <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-emerald-500"></div><span className="text-[10px] font-bold text-slate-400 uppercase">Completado</span></div>
+                                    <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-amber-500"></div><span className="text-[10px] font-bold text-slate-400 uppercase">Pendente</span></div>
+                                    <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-blue-500"></div><span className="text-[10px] font-bold text-slate-400 uppercase">Em Breve</span></div>
+                                </div>
+                            </div>
+                            
+                            <div className="state-grid">
+                                ${STATES.map(state => html`
+                                    <${StateBlock} 
+                                        key=${state.uf} 
+                                        state=${state} 
+                                        cities=${citiesData[state.uf] || []}
+                                        onAddCity=${addCity}
+                                        onRemoveCity=${removeCity}
+                                        onUpdateCityStatus=${updateCityStatus}
+                                    />
+                                `)}
+                            </div>
+                        </div>
+                    ` : html`
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                            <!-- Sidebar -->
+                            <aside className="lg:col-span-4 space-y-8 animate-fade-in">
+                                <form onSubmit=${addLead} className="glass rounded-3xl p-8 shadow-xl">
+                                    <h3 className="text-white font-black text-lg mb-6 flex items-center gap-2">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+                                        Novo @ Registro
+                                    </h3>
+                                    <div className="space-y-4">
+                                        <input 
+                                            type="text" 
+                                            placeholder="@insta_handle"
+                                            className="w-full bg-black/40 border border-white/10 rounded-2xl px-5 py-4 outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-white"
+                                            value=${newHandle}
+                                            onChange=${e => setNewHandle(e.target.value)}
+                                        />
+                                        <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-4 rounded-2xl font-black uppercase tracking-widest transition-all">
+                                            Salvar Envio
+                                        </button>
+                                    </div>
+                                </form>
+
                                 <div className="space-y-4">
+                                    <div className="glass rounded-3xl p-8 border-l-4 border-indigo-600">
+                                        <div className="flex justify-between items-end mb-2">
+                                            <span className="text-slate-500 text-[10px] font-black uppercase">Meta Batida</span>
+                                            <span className="text-indigo-400 font-black">${stats.progress.toFixed(0)}%</span>
+                                        </div>
+                                        <div className="text-4xl font-black mb-4">${stats.total} <span className="text-slate-700 text-lg">/ ${DAILY_GOAL * (view === 'week' ? 7 : view === 'month' ? 30 : 1)}</span></div>
+                                        <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                                            <div className="h-full bg-indigo-500 transition-all duration-700" style=${{ width: `${stats.progress}%` }} />
+                                        </div>
+                                    </div>
+
+                                    <div className="glass rounded-3xl p-6">
+                                        <span className="text-slate-500 text-[10px] font-black uppercase block mb-1">Faturamento Período</span>
+                                        <div className="text-3xl font-black text-emerald-400">R$ ${stats.revenue.toLocaleString('pt-BR')}</div>
+                                    </div>
+                                </div>
+                            </aside>
+
+                            <!-- Lead List -->
+                            <main className="lg:col-span-8 space-y-6">
+                                <div className="relative">
                                     <input 
                                         type="text" 
-                                        placeholder="@usuario_instagram"
-                                        className="w-full bg-black/40 border border-white/10 rounded-2xl px-5 py-4 outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-white placeholder:text-slate-600 font-medium"
-                                        value=${newHandle}
-                                        onChange=${e => setNewHandle(e.target.value)}
+                                        placeholder="Filtrar por nome no período..."
+                                        className="w-full bg-slate-900/40 border border-white/5 rounded-2xl py-5 pl-14 pr-6 outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-white"
+                                        value=${search}
+                                        onChange=${e => setSearch(e.target.value)}
                                     />
-                                    <button 
-                                        type="submit"
-                                        className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-4 rounded-2xl font-black uppercase tracking-widest transition-all shadow-lg active:scale-95"
-                                    >
-                                        Adicionar Envio
-                                    </button>
-                                </div>
-                            </form>
-
-                            <!-- Painel de Stats -->
-                            <div className="space-y-4">
-                                <div className="glass rounded-3xl p-8 border-l-8 border-indigo-600 shadow-2xl">
-                                    <div className="flex justify-between items-end mb-4">
-                                        <span className="text-slate-400 text-xs font-black uppercase tracking-tighter">Volume de Envio</span>
-                                        <span className="text-indigo-400 font-black text-lg">${stats.progress.toFixed(0)}%</span>
-                                    </div>
-                                    <div className="text-5xl font-black mb-6">${stats.total}</div>
-                                    <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden">
-                                        <div 
-                                            className="h-full bg-indigo-500 transition-all duration-1000 ease-out"
-                                            style=${{ width: `${stats.progress}%` }}
-                                        />
-                                    </div>
+                                    <svg className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-600" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="glass rounded-3xl p-6 border-b-4 border-emerald-500/50">
-                                        <span className="text-slate-500 text-[10px] font-black uppercase block mb-1">Fechados</span>
-                                        <div className="text-3xl font-black text-emerald-400">${stats.closed}</div>
-                                    </div>
-                                    <div className="glass rounded-3xl p-6 border-b-4 border-rose-500/50">
-                                        <span className="text-slate-500 text-[10px] font-black uppercase block mb-1">Recusados</span>
-                                        <div className="text-3xl font-black text-rose-400">${stats.refused}</div>
-                                    </div>
+                                <div className="space-y-4 custom-scrollbar max-h-[70vh] overflow-y-auto pr-2">
+                                    ${filteredLeads.map(lead => html`
+                                        <${LeadItem} key=${lead.id} lead=${lead} onUpdate=${updateLead} onDelete=${deleteLead} />
+                                    `)}
                                 </div>
+                            </main>
+                        </div>
+                    `}
+                </div>
+            `;
+        };
 
-                                <div className="glass rounded-3xl p-8 shadow-2xl bg-gradient-to-br from-slate-800/50 to-transparent">
-                                    <span className="text-slate-400 text-xs font-black uppercase block mb-2">Faturamento Total</span>
-                                    <div className="text-4xl font-black text-white">
-                                        R$ ${stats.revenue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                                    </div>
-                                </div>
-                            </div>
-                        </aside>
+        const StateBlock = ({ state, cities, onAddCity, onRemoveCity, onUpdateCityStatus }) => {
+            const [isAdding, setIsAdding] = useState(false);
+            const [cityName, setCityName] = useState('');
+            const [cityStatus, setCityStatus] = useState(CityStatus.PENDING);
 
-                        <!-- Main: Lista de Leads -->
-                        <main className="lg:col-span-8 space-y-6 animate-fade-in" style=${{ animationDelay: '0.2s' }}>
-                            <div className="relative">
-                                <input 
-                                    type="text" 
-                                    placeholder="Pesquisar @arroba no histórico..."
-                                    className="w-full bg-slate-900/40 border border-white/5 rounded-2xl py-5 pl-14 pr-6 outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-white font-medium"
-                                    value=${search}
-                                    onChange=${e => setSearch(e.target.value)}
-                                />
-                                <div className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-600">
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                                </div>
-                            </div>
+            const handleAdd = (e) => {
+                e.preventDefault();
+                if (!cityName.trim()) return;
+                onAddCity(state.uf, cityName, cityStatus);
+                setCityName('');
+                setIsAdding(false);
+            };
 
-                            <div className="space-y-4 custom-scrollbar max-h-[75vh] overflow-y-auto pr-3">
-                                ${filteredLeads.length > 0 ? filteredLeads.map(lead => html`
-                                    <${LeadItem} 
-                                        key=${lead.id} 
-                                        lead=${lead} 
-                                        onUpdate=${updateLead} 
-                                        onDelete=${deleteLead} 
-                                    />
-                                `) : html`
-                                    <div className="glass rounded-[40px] p-24 text-center">
-                                        <div className="mb-6 inline-block p-6 bg-slate-900/50 rounded-full text-slate-700">
-                                            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                                        </div>
-                                        <p className="text-slate-400 font-bold text-xl italic tracking-tight">Nada encontrado aqui.</p>
-                                        <p className="text-slate-600 text-sm mt-2">Os registros aparecerão conforme você adiciona novos @s.</p>
-                                    </div>
-                                `}
-                            </div>
-                        </main>
+            return html`
+                <div className="glass rounded-[32px] p-6 border border-white/5 hover:border-white/10 transition-all flex flex-col h-full">
+                    <div className="flex justify-between items-start mb-6">
+                        <div>
+                            <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">${state.uf}</span>
+                            <h4 className="text-xl font-black text-white leading-tight">${state.name}</h4>
+                        </div>
+                        <div className="bg-white/5 px-3 py-1 rounded-full text-[10px] font-bold text-slate-500">
+                            ${cities.length} / 35
+                        </div>
                     </div>
+
+                    <div className="flex-1 space-y-2 mb-6 max-h-48 overflow-y-auto custom-scrollbar pr-2">
+                        ${cities.map(city => html`
+                            <div key=${city.id} className="flex items-center justify-between group">
+                                <div className="flex items-center gap-3">
+                                    <div className=${`w-2 h-2 rounded-full ${
+                                        city.status === CityStatus.COMPLETED ? 'bg-emerald-500' : 
+                                        city.status === CityStatus.PENDING ? 'bg-amber-500' : 'bg-blue-500'
+                                    }`}></div>
+                                    <span className="text-xs font-bold text-slate-300">${city.name}</span>
+                                </div>
+                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button onClick=${() => onUpdateCityStatus(state.uf, city.id, CityStatus.COMPLETED)} className="p-1 text-emerald-500 hover:scale-110 transition-transform"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5"/></svg></button>
+                                    <button onClick=${() => onUpdateCityStatus(state.uf, city.id, CityStatus.PENDING)} className="p-1 text-amber-500 hover:scale-110 transition-transform"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 8v4l3 3"/></svg></button>
+                                    <button onClick=${() => onRemoveCity(state.uf, city.id)} className="p-1 text-rose-500 hover:scale-110 transition-transform ml-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                                </div>
+                            </div>
+                        `)}
+                    </div>
+
+                    ${isAdding ? html`
+                        <form onSubmit=${handleAdd} className="space-y-3 animate-fade-in">
+                            <input 
+                                type="text" 
+                                placeholder="Nome da cidade" 
+                                className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-2 text-xs text-white"
+                                value=${cityName}
+                                onChange=${e => setCityName(e.target.value)}
+                                autoFocus
+                            />
+                            <div className="flex gap-2">
+                                <select 
+                                    className="flex-1 bg-black/40 border border-white/5 rounded-xl px-3 py-2 text-[10px] text-slate-400 font-bold uppercase"
+                                    value=${cityStatus}
+                                    onChange=${e => setCityStatus(e.target.value)}
+                                >
+                                    <option value=${CityStatus.PENDING}>Pendente</option>
+                                    <option value=${CityStatus.COMPLETED}>Completado</option>
+                                    <option value=${CityStatus.SOON}>Em Breve</option>
+                                </select>
+                                <button type="submit" className="bg-indigo-600 text-white px-4 rounded-xl text-[10px] font-black uppercase">OK</button>
+                            </div>
+                            <button onClick=${() => setIsAdding(false)} className="w-full text-[10px] font-bold text-slate-500 hover:text-white transition-colors">Cancelar</button>
+                        </form>
+                    ` : html`
+                        <button 
+                            onClick=${() => setIsAdding(true)}
+                            className="w-full py-3 border-2 border-dashed border-white/5 rounded-2xl text-[10px] font-black uppercase text-slate-500 hover:text-white hover:border-white/10 transition-all"
+                        >
+                            + Adicionar Cidade
+                        </button>
+                    `}
                 </div>
             `;
         };
 
         const LeadItem = ({ lead, onUpdate, onDelete }) => {
-            const [isEditing, setIsEditing] = useState(false);
-
-            const getStatusConfig = (status) => {
-                switch (status) {
-                    case LeadStatus.CLOSED: return { color: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20', label: 'Fechou' };
-                    case LeadStatus.REFUSED: return { color: 'text-rose-400 bg-rose-400/10 border-rose-400/20', label: 'Recusou' };
-                    case LeadStatus.NO_RESPONSE: return { color: 'text-slate-400 bg-slate-400/10 border-slate-400/20', label: 'Sem Resposta' };
-                    default: return { color: 'text-blue-400 bg-blue-400/10 border-blue-400/20', label: 'Pendente' };
-                }
-            };
-
-            const config = getStatusConfig(lead.status);
+            const [isEditingValue, setIsEditingValue] = useState(false);
+            const config = lead.status === LeadStatus.CLOSED ? { color: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20', label: 'Fechou' } :
+                         lead.status === LeadStatus.REFUSED ? { color: 'text-rose-400 bg-rose-400/10 border-rose-400/20', label: 'Recusou' } :
+                         lead.status === LeadStatus.NO_RESPONSE ? { color: 'text-slate-400 bg-slate-400/10 border-slate-400/20', label: 'Sem Resposta' } :
+                         { color: 'text-blue-400 bg-blue-400/10 border-blue-400/20', label: 'Pendente' };
 
             return html`
-                <div className="glass rounded-[28px] p-5 flex flex-col md:flex-row md:items-center justify-between gap-6 transition-all hover:bg-white/5 border border-white/5 hover:border-white/10 group">
-                    <div className="flex flex-col">
-                        <div className="flex items-center gap-3 mb-1">
-                            <span className="font-black text-white text-xl tracking-tight">${lead.handle}</span>
-                            <span className=${`text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border ${config.color}`}>
-                                ${config.label}
-                            </span>
+                <div className="glass rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-white/5 hover:border-white/10 transition-all group">
+                    <div>
+                        <div className="flex items-center gap-3">
+                            <span className="font-black text-white text-lg">${lead.handle}</span>
+                            <span className=${`text-[8px] font-black uppercase px-2 py-0.5 rounded-lg border ${config.color}`}>${config.label}</span>
                         </div>
-                        <span className="text-[10px] text-slate-500 font-black uppercase tracking-widest">
-                            ${format(lead.timestamp, "dd MMM yyyy '•' HH:mm", { locale: ptBR })}
-                        </span>
+                        <span className="text-[10px] text-slate-500 font-bold">${format(lead.timestamp, "dd MMM yyyy '•' HH:mm", { locale: ptBR })}</span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                        <!-- Seletor de Status -->
-                        <div className="flex bg-black/60 rounded-2xl p-1 border border-white/5 shadow-inner">
-                            <button 
-                                onClick=${() => onUpdate(lead.id, { status: LeadStatus.CLOSED })}
-                                className=${`p-2.5 rounded-xl transition-all ${lead.status === LeadStatus.CLOSED ? 'bg-emerald-600 text-white shadow-lg' : 'text-slate-600 hover:text-slate-400'}`}
-                                title="Fechou"
-                            >
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                            </button>
-                            <button 
-                                onClick=${() => onUpdate(lead.id, { status: LeadStatus.REFUSED })}
-                                className=${`p-2.5 rounded-xl transition-all ${lead.status === LeadStatus.REFUSED ? 'bg-rose-600 text-white shadow-lg' : 'text-slate-600 hover:text-slate-400'}`}
-                                title="Recusou"
-                            >
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                            </button>
-                            <button 
-                                onClick=${() => onUpdate(lead.id, { status: LeadStatus.NO_RESPONSE })}
-                                className=${`p-2.5 rounded-xl transition-all ${lead.status === LeadStatus.NO_RESPONSE ? 'bg-slate-700 text-white shadow-lg' : 'text-slate-600 hover:text-slate-400'}`}
-                                title="Sem Resposta"
-                            >
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                            </button>
+                    <div className="flex items-center gap-3">
+                        <div className="flex bg-black/40 rounded-xl p-1 border border-white/5 shadow-inner">
+                            <button onClick=${() => onUpdate(lead.id, { status: LeadStatus.CLOSED })} className=${`p-2 rounded-lg ${lead.status === LeadStatus.CLOSED ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-400'}`}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5"/></svg></button>
+                            <button onClick=${() => onUpdate(lead.id, { status: LeadStatus.REFUSED })} className=${`p-2 rounded-lg ${lead.status === LeadStatus.REFUSED ? 'bg-rose-600 text-white' : 'text-slate-600 hover:text-slate-400'}`}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
                         </div>
 
-                        <!-- Edição de Valor -->
                         ${lead.status === LeadStatus.CLOSED && html`
-                            <div className="flex items-center bg-emerald-500/10 border border-emerald-500/20 rounded-2xl px-4 py-2 min-w-[140px] h-[48px]">
-                                ${isEditing ? html`
-                                    <input 
-                                        type="number"
-                                        autoFocus
-                                        className="w-full bg-transparent text-emerald-400 outline-none text-sm font-black text-center"
-                                        onBlur=${e => {
-                                            onUpdate(lead.id, { value: parseFloat(e.target.value) || 0 });
-                                            setIsEditing(false);
-                                        }}
-                                        onKeyDown=${e => e.key === 'Enter' && e.target.blur()}
-                                        defaultValue=${lead.value || 0}
-                                    />
+                            <div className="bg-emerald-500/10 px-3 py-2 rounded-xl min-w-[100px] text-center">
+                                ${isEditingValue ? html`
+                                    <input type="number" className="w-full bg-transparent text-emerald-400 outline-none text-xs font-black" autoFocus onBlur=${e => { onUpdate(lead.id, { value: parseFloat(e.target.value) || 0 }); setIsEditingValue(false); }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()} defaultValue=${lead.value || 0} />
                                 ` : html`
-                                    <button 
-                                        onClick=${() => setIsEditing(true)}
-                                        className="text-emerald-400 text-xs font-black w-full hover:scale-105 transition-transform"
-                                    >
-                                        ${lead.value ? `R$ ${lead.value.toLocaleString('pt-BR')}` : 'ADD VALOR'}
-                                    </button>
+                                    <button onClick=${() => setIsEditingValue(true)} className="text-emerald-400 text-[10px] font-black uppercase tracking-tight">${lead.value ? `R$ ${lead.value.toLocaleString('pt-BR')}` : 'Add Valor'}</button>
                                 `}
                             </div>
                         `}
 
-                        <!-- Botão Lixeira - CORRIGIDO -->
-                        <button 
-                            onClick=${() => onDelete(lead.id)}
-                            className="p-3 text-slate-600 hover:text-rose-500 hover:bg-rose-500/10 transition-all rounded-2xl border border-transparent hover:border-rose-500/20"
-                            title="Excluir Registro"
-                        >
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-                        </button>
+                        <button onClick=${() => onDelete(lead.id)} className="p-3 text-slate-600 hover:text-rose-500 transition-colors"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg></button>
                     </div>
                 </div>
             `;
